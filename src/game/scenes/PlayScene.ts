@@ -263,7 +263,7 @@ export class PlayScene extends Phaser.Scene {
     boss.setTint(0xb66c83);
     boss.setCircle(18, 4, 4);
     boss.setDepth(9);
-    boss.setData('health', 18);
+    boss.setData('health', 10);
     boss.setData('speed', 82);
     boss.setData('boss', true);
     this.zombies.push(boss);
