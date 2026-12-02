@@ -9,6 +9,16 @@ import {
   WORLD_WIDTH,
 } from '../constants';
 
+type Bullet = {
+  sprite: Phaser.Physics.Arcade.Image;
+  life: number;
+};
+
+const WAVE_SIZES = [5, 8, 11];
+const MAGAZINE_SIZE = 48;
+const BULLET_SPEED = 900;
+const RELOAD_TIME = 1600;
+
 export class PlayScene extends Phaser.Scene {
   private player!: Phaser.Physics.Arcade.Image;
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
@@ -18,22 +28,72 @@ export class PlayScene extends Phaser.Scene {
     S: Phaser.Input.Keyboard.Key;
     D: Phaser.Input.Keyboard.Key;
   };
+  private reloadKey!: Phaser.Input.Keyboard.Key;
+
+  private zombies: Phaser.Physics.Arcade.Image[] = [];
+  private bullets: Bullet[] = [];
+  private health = 100;
+  private ammo = MAGAZINE_SIZE;
+  private wave = 0;
+  private pendingSpawns = 0;
+  private lastShotAt = 0;
+  private lastDamageAt = 0;
+  private isReloading = false;
+  private intermission = false;
+  private bossSpawned = false;
+  private gameEnded = false;
+
+  private healthText!: Phaser.GameObjects.Text;
+  private ammoText!: Phaser.GameObjects.Text;
+  private waveText!: Phaser.GameObjects.Text;
+  private statusText!: Phaser.GameObjects.Text;
+  private messageText!: Phaser.GameObjects.Text;
 
   constructor() {
     super('PlayScene');
   }
 
   create(): void {
+    this.resetRun();
     this.createWorld();
     this.createPlayer();
     this.configureCamera();
     this.configureInput();
     this.createHud();
+
+    this.input.on('pointerdown', this.handlePointerDown, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.input.off('pointerdown', this.handlePointerDown, this);
+    });
+
+    this.time.delayedCall(900, () => this.startNextWave());
   }
 
-  update(): void {
+  update(_time: number, delta: number): void {
+    if (this.gameEnded) return;
+
     this.updateMovement();
     this.updateAim();
+    this.updateZombies();
+    this.updateBullets(delta);
+    this.checkZombieContact();
+    this.checkWaveProgress();
+    this.refreshHud();
+  }
+
+  private resetRun(): void {
+    this.zombies = [];
+    this.bullets = [];
+    this.health = 100;
+    this.ammo = MAGAZINE_SIZE;
+    this.wave = 0;
+    this.pendingSpawns = 0;
+    this.lastShotAt = 0;
+    this.lastDamageAt = 0;
+    this.isReloading = false;
+    this.intermission = false;
+    this.bossSpawned = false;
+    this.gameEnded = false;
   }
 
   private createWorld(): void {
@@ -47,6 +107,16 @@ export class PlayScene extends Phaser.Scene {
     boundary.lineStyle(8, 0x52675a, 1);
     boundary.strokeRect(4, 4, WORLD_WIDTH - 8, WORLD_HEIGHT - 8);
     boundary.setDepth(-5);
+
+    // Broken watchtower sight-lines give the arena a little structure.
+    const cover = this.add.graphics();
+    cover.fillStyle(0x26342c, 1);
+    cover.fillRect(520, 430, 180, 28);
+    cover.fillRect(820, 760, 28, 190);
+    cover.fillRect(1320, 520, 220, 28);
+    cover.fillRect(1560, 1080, 28, 180);
+    cover.fillRect(700, 1320, 240, 28);
+    cover.setDepth(-2);
   }
 
   private createPlayer(): void {
@@ -69,77 +139,366 @@ export class PlayScene extends Phaser.Scene {
 
   private configureInput(): void {
     const keyboard = this.input.keyboard;
-
-    if (!keyboard) {
-      throw new Error('Keyboard input is unavailable.');
-    }
+    if (!keyboard) throw new Error('Keyboard input is unavailable.');
 
     this.cursors = keyboard.createCursorKeys();
     this.movementKeys = keyboard.addKeys('W,A,S,D') as typeof this.movementKeys;
+    this.reloadKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
+    this.reloadKey.on('down', () => this.reload());
   }
 
   private updateMovement(): void {
     const direction = new Phaser.Math.Vector2(0, 0);
 
-    if (this.cursors.left.isDown || this.movementKeys.A.isDown) {
-      direction.x -= 1;
-    }
-
-    if (this.cursors.right.isDown || this.movementKeys.D.isDown) {
-      direction.x += 1;
-    }
-
-    if (this.cursors.up.isDown || this.movementKeys.W.isDown) {
-      direction.y -= 1;
-    }
-
-    if (this.cursors.down.isDown || this.movementKeys.S.isDown) {
-      direction.y += 1;
-    }
+    if (this.cursors.left.isDown || this.movementKeys.A.isDown) direction.x -= 1;
+    if (this.cursors.right.isDown || this.movementKeys.D.isDown) direction.x += 1;
+    if (this.cursors.up.isDown || this.movementKeys.W.isDown) direction.y -= 1;
+    if (this.cursors.down.isDown || this.movementKeys.S.isDown) direction.y += 1;
 
     direction.normalize();
-
-    this.player.setVelocity(
-      direction.x * PLAYER_SPEED,
-      direction.y * PLAYER_SPEED,
-    );
+    this.player.setVelocity(direction.x * PLAYER_SPEED, direction.y * PLAYER_SPEED);
   }
 
   private updateAim(): void {
     const pointer = this.input.activePointer;
-    const worldPointer = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    const target = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    const angle = Phaser.Math.Angle.Between(
+      this.player.x,
+      this.player.y,
+      target.x,
+      target.y,
+    );
 
-    this.player.setRotation(
-      Phaser.Math.Angle.Between(
+    this.player.setRotation(angle + Math.PI / 2);
+  }
+
+  private handlePointerDown(pointer: Phaser.Input.Pointer): void {
+    if (this.gameEnded || pointer.button !== 0) return;
+    this.fireSniperRound();
+  }
+
+  private fireSniperRound(): void {
+    const now = this.time.now;
+    if (this.isReloading || now - this.lastShotAt < 650) return;
+
+    if (this.ammo <= 0) {
+      this.reload();
+      return;
+    }
+
+    this.lastShotAt = now;
+    this.ammo -= 1;
+
+    const pointer = this.input.activePointer;
+    const target = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    const angle = Phaser.Math.Angle.Between(
+      this.player.x,
+      this.player.y,
+      target.x,
+      target.y,
+    );
+    const muzzleX = this.player.x + Math.cos(angle) * 27;
+    const muzzleY = this.player.y + Math.sin(angle) * 27;
+    const sprite = this.physics.add.image(muzzleX, muzzleY, 'sniper-round');
+
+    sprite.setDepth(12);
+    sprite.setVelocity(
+      Math.cos(angle) * BULLET_SPEED,
+      Math.sin(angle) * BULLET_SPEED,
+    );
+
+    this.bullets.push({ sprite, life: 1100 });
+  }
+
+  private reload(): void {
+    if (this.isReloading || this.ammo === MAGAZINE_SIZE || this.gameEnded) return;
+
+    this.isReloading = true;
+    this.statusText?.setText('RELOADING...');
+    this.time.delayedCall(RELOAD_TIME, () => {
+      if (this.gameEnded) return;
+      this.ammo = MAGAZINE_SIZE;
+      this.isReloading = false;
+      this.refreshHud();
+    });
+  }
+
+  private startNextWave(): void {
+    if (this.gameEnded || this.wave >= WAVE_SIZES.length) return;
+
+    this.wave += 1;
+    this.pendingSpawns = WAVE_SIZES[this.wave - 1];
+    this.intermission = false;
+    this.messageText.setText(`WAVE ${this.wave}  —  INCOMING`);
+    this.messageText.setAlpha(1);
+
+    for (let i = 0; i < WAVE_SIZES[this.wave - 1]; i += 1) {
+      this.time.delayedCall(i * 620, () => {
+        if (this.gameEnded) return;
+        this.spawnZombie();
+        this.pendingSpawns -= 1;
+      });
+    }
+
+    this.time.delayedCall(1800, () => this.messageText.setAlpha(0));
+  }
+
+  private spawnZombie(): void {
+    const position = this.getSpawnPosition();
+    const zombie = this.physics.add.image(position.x, position.y, 'zombie');
+
+    zombie.setCircle(15, 7, 7);
+    zombie.setDepth(8);
+    zombie.setData('health', 1);
+    zombie.setData('speed', 62 + this.wave * 3);
+    zombie.setData('boss', false);
+    this.zombies.push(zombie);
+  }
+
+  private spawnSapa(): void {
+    const position = this.getSpawnPosition();
+    const boss = this.physics.add.image(position.x, position.y, 'zombie');
+
+    boss.setScale(2.15);
+    boss.setTint(0xb66c83);
+    boss.setCircle(18, 4, 4);
+    boss.setDepth(9);
+    boss.setData('health', 18);
+    boss.setData('speed', 82);
+    boss.setData('boss', true);
+    this.zombies.push(boss);
+
+    this.bossSpawned = true;
+    this.messageText.setText('SAPA HAS FOUND YOU');
+    this.messageText.setAlpha(1);
+    this.time.delayedCall(2400, () => this.messageText.setAlpha(0));
+  }
+
+  private getSpawnPosition(): Phaser.Math.Vector2 {
+    const angle = Phaser.Math.FloatBetween(0, Math.PI * 2);
+    const distance = Phaser.Math.Between(520, 760);
+    const x = Phaser.Math.Clamp(
+      this.player.x + Math.cos(angle) * distance,
+      50,
+      WORLD_WIDTH - 50,
+    );
+    const y = Phaser.Math.Clamp(
+      this.player.y + Math.sin(angle) * distance,
+      50,
+      WORLD_HEIGHT - 50,
+    );
+
+    return new Phaser.Math.Vector2(x, y);
+  }
+
+  private updateZombies(): void {
+    for (const zombie of this.zombies) {
+      if (!zombie.active) continue;
+
+      const angle = Phaser.Math.Angle.Between(
+        zombie.x,
+        zombie.y,
         this.player.x,
         this.player.y,
-        worldPointer.x,
-        worldPointer.y,
-      ) + Math.PI / 2,
-    );
+      );
+      const speed = zombie.getData('speed') as number;
+      zombie.setVelocity(Math.cos(angle) * speed, Math.sin(angle) * speed);
+      zombie.setRotation(angle + Math.PI / 2);
+    }
+  }
+
+  private updateBullets(delta: number): void {
+    for (let bulletIndex = this.bullets.length - 1; bulletIndex >= 0; bulletIndex -= 1) {
+      const bullet = this.bullets[bulletIndex];
+      bullet.life -= delta;
+
+      if (bullet.life <= 0 || !bullet.sprite.active) {
+        bullet.sprite.destroy();
+        this.bullets.splice(bulletIndex, 1);
+        continue;
+      }
+
+      let hit = false;
+      for (let zombieIndex = this.zombies.length - 1; zombieIndex >= 0; zombieIndex -= 1) {
+        const zombie = this.zombies[zombieIndex];
+        if (!zombie.active) continue;
+
+        const hitRadius = zombie.getData('boss') ? 34 : 23;
+        if (Phaser.Math.Distance.Between(
+          bullet.sprite.x,
+          bullet.sprite.y,
+          zombie.x,
+          zombie.y,
+        ) > hitRadius) continue;
+
+        const remainingHealth = (zombie.getData('health') as number) - 1;
+        zombie.setData('health', remainingHealth);
+        bullet.sprite.destroy();
+        this.bullets.splice(bulletIndex, 1);
+        hit = true;
+
+        if (remainingHealth <= 0) {
+          const wasBoss = zombie.getData('boss') as boolean;
+          zombie.destroy();
+          this.zombies.splice(zombieIndex, 1);
+          if (wasBoss) this.endRun(true);
+        } else if (zombie.getData('boss')) {
+          zombie.setTint(0xe4a0a9);
+          this.time.delayedCall(90, () => {
+            if (zombie.active) zombie.setTint(0xb66c83);
+          });
+        }
+        break;
+      }
+
+      if (hit) continue;
+    }
+  }
+
+  private checkZombieContact(): void {
+    const now = this.time.now;
+    if (now - this.lastDamageAt < 700) return;
+
+    for (const zombie of this.zombies) {
+      const distance = Phaser.Math.Distance.Between(
+        this.player.x,
+        this.player.y,
+        zombie.x,
+        zombie.y,
+      );
+
+      if (distance > (zombie.getData('boss') ? 48 : 34)) continue;
+
+      this.health = Math.max(0, this.health - (zombie.getData('boss') ? 18 : 10));
+      this.lastDamageAt = now;
+      this.cameras.main.shake(100, 0.003);
+      if (this.health <= 0) this.endRun(false);
+      break;
+    }
+  }
+
+  private checkWaveProgress(): void {
+    if (this.pendingSpawns > 0 || this.zombies.length > 0 || this.intermission) return;
+
+    if (this.wave > 0 && this.wave < WAVE_SIZES.length) {
+      this.intermission = true;
+      this.messageText.setText('AREA CLEAR');
+      this.messageText.setAlpha(1);
+      this.time.delayedCall(1900, () => this.startNextWave());
+      return;
+    }
+
+    if (this.wave === WAVE_SIZES.length && !this.bossSpawned) {
+      this.intermission = true;
+      this.time.delayedCall(1600, () => {
+        if (!this.gameEnded) this.spawnSapa();
+      });
+    }
   }
 
   private createHud(): void {
-    this.add.text(24, 22, 'LAST LIGHT', {
+    this.add.text(24, 20, 'LAST LIGHT  /  THE WATCHTOWER', {
       fontFamily: 'Arial, sans-serif',
-      fontSize: '20px',
+      fontSize: '18px',
       fontStyle: 'bold',
       color: COLORS.accent,
-      letterSpacing: 2,
+      letterSpacing: 1,
     }).setScrollFactor(0).setDepth(100);
 
-    this.add.text(24, 54, 'WASD / ARROW KEYS  ·  MOVE\nMOUSE  ·  AIM', {
+    this.healthText = this.add.text(24, 55, '', {
       fontFamily: 'Arial, sans-serif',
-      fontSize: '12px',
-      color: '#a5b5aa',
-      lineSpacing: 7,
+      fontSize: '14px',
+      color: '#e8eee9',
     }).setScrollFactor(0).setDepth(100);
 
-    this.add.text(GAME_WIDTH - 24, GAME_HEIGHT - 28, 'PROTOTYPE BUILD  ·  LEVEL 01', {
+    this.ammoText = this.add.text(24, 80, '', {
+      fontFamily: 'Arial, sans-serif',
+      fontSize: '14px',
+      color: '#e8dba8',
+    }).setScrollFactor(0).setDepth(100);
+
+    this.waveText = this.add.text(GAME_WIDTH - 24, 22, '', {
+      fontFamily: 'Arial, sans-serif',
+      fontSize: '15px',
+      fontStyle: 'bold',
+      color: '#e8eee9',
+    }).setOrigin(1, 0).setScrollFactor(0).setDepth(100);
+
+    this.statusText = this.add.text(GAME_WIDTH - 24, 49, 'SNIPER RIFLE  ·  SINGLE SHOT', {
       fontFamily: 'Arial, sans-serif',
       fontSize: '11px',
+      color: '#9aa99f',
+    }).setOrigin(1, 0).setScrollFactor(0).setDepth(100);
+
+    this.messageText = this.add.text(GAME_WIDTH / 2, 112, '', {
+      fontFamily: 'Arial, sans-serif',
+      fontSize: '24px',
+      fontStyle: 'bold',
+      color: '#e8dba8',
+      letterSpacing: 3,
+      align: 'center',
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(110).setAlpha(0);
+
+    this.add.text(24, GAME_HEIGHT - 22, 'WASD / ARROWS MOVE   ·   MOUSE AIM   ·   LEFT CLICK FIRE   ·   R RELOAD', {
+      fontFamily: 'Arial, sans-serif',
+      fontSize: '10px',
       color: '#718077',
-      letterSpacing: 1,
-    }).setOrigin(1, 1).setScrollFactor(0).setDepth(100);
+      letterSpacing: 0.5,
+    }).setScrollFactor(0).setDepth(100);
+
+    this.refreshHud();
+  }
+
+  private refreshHud(): void {
+    if (!this.healthText) return;
+    this.healthText.setText(`HEALTH  ${this.health}%`);
+    this.ammoText.setText(`SNIPER AMMO  ${this.isReloading ? 'RELOADING' : `${this.ammo} / ${MAGAZINE_SIZE}`}`);
+    this.waveText.setText(this.bossSpawned ? 'BOSS: SAPA' : `WAVE ${Math.max(this.wave, 1)} / 3`);
+  }
+
+  private endRun(victory: boolean): void {
+    if (this.gameEnded) return;
+    this.gameEnded = true;
+    this.player.setVelocity(0, 0);
+
+    const title = victory ? 'YOU SURVIVED' : 'THE DARKNESS TAKES YOU';
+    const subtitle = victory
+      ? 'SAPA has retreated. For now.'
+      : 'The watchtower has fallen.';
+    const overlay = this.add.rectangle(
+      GAME_WIDTH / 2,
+      GAME_HEIGHT / 2,
+      GAME_WIDTH,
+      GAME_HEIGHT,
+      0x030605,
+      0.82,
+    ).setScrollFactor(0).setDepth(200);
+
+    overlay.setInteractive();
+    this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 - 52, title, {
+      fontFamily: 'Arial, sans-serif',
+      fontSize: '34px',
+      fontStyle: 'bold',
+      color: victory ? '#b5f5d5' : '#d98b8b',
+      letterSpacing: 2,
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(201);
+
+    this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 2, subtitle, {
+      fontFamily: 'Arial, sans-serif',
+      fontSize: '15px',
+      color: '#c1cbc4',
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(201);
+
+    const restart = this.add.text(GAME_WIDTH / 2, GAME_HEIGHT / 2 + 58, 'PLAY AGAIN  ·  PRESS ENTER', {
+      fontFamily: 'Arial, sans-serif',
+      fontSize: '14px',
+      fontStyle: 'bold',
+      color: '#e8dba8',
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(201);
+
+    restart.setInteractive({ useHandCursor: true });
+    restart.on('pointerdown', () => this.scene.restart());
+
+    this.input.keyboard?.once('keydown-ENTER', () => this.scene.restart());
   }
 }
