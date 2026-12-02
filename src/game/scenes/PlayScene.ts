@@ -143,6 +143,10 @@ export class PlayScene extends Phaser.Scene {
     this.addProp('warning-light', 560, 780, 0);
     this.addProp('warning-light', 1640, 560, 0);
     this.addProp('warning-light', 1280, 1540, 0);
+    this.addProp('roof-vent', 1120, 1080, 0.2);
+    this.addProp('supply-crate', 1940, 650, 0.1);
+    this.addProp('sandbags', 420, 760, -0.12);
+    this.addProp('antenna', 980, 1380, 0.18);
 
     // Cracked concrete, dark stains and debris around the exposed roof.
     const wear = this.add.graphics();
@@ -172,6 +176,7 @@ export class PlayScene extends Phaser.Scene {
     rotation = 0,
   ): void {
     this.add.image(x, y, texture)
+      .setScale(texture === 'warning-light' ? 1.45 : 1.28)
       .setRotation(rotation)
       .setDepth(-2);
   }
@@ -183,6 +188,7 @@ export class PlayScene extends Phaser.Scene {
       'player',
     );
 
+    this.player.setScale(1.28);
     this.player.setCircle(16, 8, 8);
     this.player.setCollideWorldBounds(true);
     this.player.setDepth(10);
@@ -323,6 +329,7 @@ export class PlayScene extends Phaser.Scene {
     const position = this.getSpawnPosition();
     const zombie = this.physics.add.image(position.x, position.y, 'zombie');
 
+    zombie.setScale(1.28);
     zombie.setCircle(15, 7, 7);
     zombie.setDepth(8);
     zombie.setData('health', 1);
@@ -515,12 +522,15 @@ export class PlayScene extends Phaser.Scene {
       align: 'center',
     }).setOrigin(0.5).setScrollFactor(0).setDepth(110).setAlpha(0);
 
-    this.add.text(24, GAME_HEIGHT - 22, 'WASD / ARROWS MOVE   ·   MOUSE AIM   ·   RIGHT CLICK SCOPE   ·   LEFT CLICK FIRE   ·   R RELOAD', {
+    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT - 24, GAME_WIDTH, 48, 0x080d0a, 0.78)
+      .setScrollFactor(0)
+      .setDepth(99);
+    this.add.text(24, GAME_HEIGHT - 25, 'WASD / ARROWS  MOVE     MOUSE  AIM     RIGHT CLICK  SCOPE     LEFT CLICK  FIRE     R  RELOAD', {
       fontFamily: 'Arial, sans-serif',
-      fontSize: '10px',
-      color: '#718077',
-      letterSpacing: 0.5,
-    }).setScrollFactor(0).setDepth(100);
+      fontSize: '13px',
+      color: '#c0c9c1',
+      letterSpacing: 0.7,
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(100);
 
     this.refreshHud();
   }
