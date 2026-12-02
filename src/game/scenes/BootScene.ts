@@ -57,30 +57,53 @@ export class BootScene extends Phaser.Scene {
   private createGroundTexture(): void {
     const graphics = this.make.graphics({ x: 0, y: 0 });
 
-    graphics.fillStyle(0x202a25, 1);
-    graphics.fillRect(0, 0, 128, 128);
+    // Larger concrete slab with no repeating checkerboard in the centre.
+    graphics.fillStyle(0x252d28, 1);
+    graphics.fillRect(0, 0, 256, 256);
 
-    // Worn concrete panels and subtle seams.
-    graphics.lineStyle(2, 0x29352e, 0.9);
-    graphics.strokeRect(3, 3, 122, 122);
-    graphics.lineStyle(1, 0x18211c, 0.8);
-    graphics.lineBetween(0, 64, 128, 64);
-    graphics.lineBetween(64, 0, 64, 128);
+    // Very faint expansion joints only at the slab edges.
+    graphics.lineStyle(2, 0x151d18, 0.34);
+    graphics.strokeRect(1, 1, 254, 254);
+    graphics.lineStyle(1, 0x39433b, 0.16);
+    graphics.lineBetween(4, 5, 250, 5);
+    graphics.lineBetween(5, 5, 5, 250);
 
-    // Scuffs, cracks and old stains.
-    graphics.fillStyle(0x111a15, 0.34);
-    graphics.fillEllipse(28, 30, 26, 8);
-    graphics.fillEllipse(96, 92, 34, 10);
-    graphics.lineStyle(2, 0x121a16, 0.65);
-    graphics.lineBetween(72, 12, 81, 22);
-    graphics.lineBetween(81, 22, 76, 32);
-    graphics.lineBetween(18, 91, 29, 101);
-    graphics.lineBetween(29, 101, 26, 112);
-    graphics.lineStyle(1, 0x465047, 0.22);
-    graphics.lineBetween(8, 46, 34, 44);
-    graphics.lineBetween(91, 55, 116, 58);
+    // Uneven weathering and patches of old concrete.
+    graphics.fillStyle(0x111a15, 0.13);
+    graphics.fillEllipse(42, 54, 70, 28);
+    graphics.fillEllipse(188, 188, 82, 34);
+    graphics.fillEllipse(126, 116, 48, 18);
+    graphics.fillStyle(0x657064, 0.055);
+    graphics.fillEllipse(178, 54, 92, 24);
+    graphics.fillEllipse(48, 204, 66, 22);
+    graphics.fillStyle(0x0c130f, 0.16);
+    graphics.fillEllipse(224, 120, 34, 12);
+    graphics.fillEllipse(84, 156, 42, 14);
 
-    graphics.generateTexture('ground', 128, 128);
+    // Fine cracks, chips and scattered grit.
+    graphics.lineStyle(2, 0x101713, 0.55);
+    graphics.lineBetween(24, 24, 38, 42);
+    graphics.lineBetween(38, 42, 31, 58);
+    graphics.lineBetween(31, 58, 46, 72);
+    graphics.lineBetween(164, 26, 151, 43);
+    graphics.lineBetween(151, 43, 160, 57);
+    graphics.lineBetween(208, 132, 194, 148);
+    graphics.lineBetween(194, 148, 202, 165);
+    graphics.lineBetween(74, 194, 88, 207);
+    graphics.lineBetween(88, 207, 79, 226);
+    graphics.lineStyle(1, 0x8a9385, 0.12);
+    graphics.lineBetween(112, 30, 138, 28);
+    graphics.lineBetween(18, 126, 42, 123);
+    graphics.lineBetween(174, 226, 204, 222);
+
+    graphics.fillStyle(0x0b100d, 0.28);
+    graphics.fillCircle(62, 104, 2);
+    graphics.fillCircle(138, 78, 2);
+    graphics.fillCircle(224, 198, 3);
+    graphics.fillCircle(112, 238, 2);
+    graphics.fillCircle(188, 96, 2);
+
+    graphics.generateTexture('ground', 256, 256);
     graphics.destroy();
   }
 
