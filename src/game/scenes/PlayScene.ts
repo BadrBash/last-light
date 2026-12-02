@@ -108,20 +108,72 @@ export class PlayScene extends Phaser.Scene {
       .setOrigin(0)
       .setDepth(-10);
 
-    const boundary = this.add.graphics();
-    boundary.lineStyle(8, 0x52675a, 1);
-    boundary.strokeRect(4, 4, WORLD_WIDTH - 8, WORLD_HEIGHT - 8);
-    boundary.setDepth(-5);
+    // Roof edge, safety paint and weathered rooftop markings.
+    const markings = this.add.graphics();
+    markings.lineStyle(18, 0x101813, 0.95);
+    markings.strokeRect(24, 24, WORLD_WIDTH - 48, WORLD_HEIGHT - 48);
+    markings.lineStyle(4, 0x9b8c5d, 0.48);
+    markings.strokeRect(48, 48, WORLD_WIDTH - 96, WORLD_HEIGHT - 96);
+    markings.lineStyle(3, 0x9b8c5d, 0.35);
+    markings.lineBetween(240, 260, 600, 260);
+    markings.lineBetween(1800, 320, 2160, 320);
+    markings.lineBetween(300, 1510, 650, 1510);
+    markings.lineBetween(1740, 1460, 2100, 1460);
 
-    // Broken watchtower sight-lines give the arena a little structure.
-    const cover = this.add.graphics();
-    cover.fillStyle(0x26342c, 1);
-    cover.fillRect(520, 430, 180, 28);
-    cover.fillRect(820, 760, 28, 190);
-    cover.fillRect(1320, 520, 220, 28);
-    cover.fillRect(1560, 1080, 28, 180);
-    cover.fillRect(700, 1320, 240, 28);
-    cover.setDepth(-2);
+    // A faded landing-zone marking, partially worn away by years of neglect.
+    markings.lineStyle(5, 0x9c9b78, 0.28);
+    markings.strokeCircle(420, 430, 112);
+    markings.lineBetween(420, 360, 420, 500);
+    markings.lineBetween(350, 430, 490, 430);
+    markings.lineStyle(2, 0x9c9b78, 0.2);
+    markings.strokeRect(332, 342, 176, 176);
+    markings.setDepth(-6);
+
+    // Rooftop clutter: vents, supply crates, sandbags and a damaged antenna.
+    this.addProp('roof-vent', 690, 350, -0.08);
+    this.addProp('roof-vent', 1780, 430, 0.12);
+    this.addProp('roof-vent', 1840, 1320, -0.16);
+    this.addProp('supply-crate', 930, 510, 0.04);
+    this.addProp('supply-crate', 1450, 1240, -0.08);
+    this.addProp('supply-crate', 360, 1260, 0.12);
+    this.addProp('sandbags', 1040, 360, 0.04);
+    this.addProp('sandbags', 1540, 880, Math.PI / 2);
+    this.addProp('sandbags', 760, 1430, -0.06);
+    this.addProp('antenna', 2020, 920, 0);
+    this.addProp('warning-light', 560, 780, 0);
+    this.addProp('warning-light', 1640, 560, 0);
+    this.addProp('warning-light', 1280, 1540, 0);
+
+    // Cracked concrete, dark stains and debris around the exposed roof.
+    const wear = this.add.graphics();
+    wear.fillStyle(0x090f0b, 0.38);
+    wear.fillEllipse(820, 920, 180, 34);
+    wear.fillEllipse(1680, 1110, 220, 28);
+    wear.fillEllipse(480, 1080, 130, 24);
+    wear.lineStyle(3, 0x0b120d, 0.8);
+    wear.lineBetween(580, 600, 612, 632);
+    wear.lineBetween(612, 632, 598, 670);
+    wear.lineBetween(598, 670, 636, 704);
+    wear.lineBetween(1380, 300, 1410, 328);
+    wear.lineBetween(1410, 328, 1396, 362);
+    wear.lineBetween(1100, 1460, 1130, 1490);
+    wear.setDepth(-3);
+
+    const boundary = this.add.graphics();
+    boundary.lineStyle(8, 0x52675a, 0.85);
+    boundary.strokeRect(4, 4, WORLD_WIDTH - 8, WORLD_HEIGHT - 8);
+    boundary.setDepth(-1);
+  }
+
+  private addProp(
+    texture: string,
+    x: number,
+    y: number,
+    rotation = 0,
+  ): void {
+    this.add.image(x, y, texture)
+      .setRotation(rotation)
+      .setDepth(-2);
   }
 
   private createPlayer(): void {
