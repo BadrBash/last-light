@@ -39,6 +39,7 @@ export class PlayScene extends Phaser.Scene {
   private lastShotAt = 0;
   private lastDamageAt = 0;
   private isReloading = false;
+  private isScoped = false;
   private intermission = false;
   private bossSpawned = false;
   private gameEnded = false;
@@ -61,9 +62,12 @@ export class PlayScene extends Phaser.Scene {
     this.configureInput();
     this.createHud();
 
+    this.input.mouse?.disableContextMenu();
     this.input.on('pointerdown', this.handlePointerDown, this);
+    this.input.on('pointerup', this.handlePointerUp, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.off('pointerdown', this.handlePointerDown, this);
+      this.input.off('pointerup', this.handlePointerUp, this);
     });
 
     this.time.delayedCall(900, () => this.startNextWave());
@@ -91,6 +95,7 @@ export class PlayScene extends Phaser.Scene {
     this.lastShotAt = 0;
     this.lastDamageAt = 0;
     this.isReloading = false;
+    this.isScoped = false;
     this.intermission = false;
     this.bossSpawned = false;
     this.gameEnded = false;
@@ -156,7 +161,8 @@ export class PlayScene extends Phaser.Scene {
     if (this.cursors.down.isDown || this.movementKeys.S.isDown) direction.y += 1;
 
     direction.normalize();
-    this.player.setVelocity(direction.x * PLAYER_SPEED, direction.y * PLAYER_SPEED);
+    const movementSpeed = this.isScoped ? PLAYER_SPEED * 0.72 : PLAYER_SPEED;
+    this.player.setVelocity(direction.x * movementSpeed, direction.y * movementSpeed);
   }
 
   private updateAim(): void {
@@ -173,8 +179,26 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private handlePointerDown(pointer: Phaser.Input.Pointer): void {
-    if (this.gameEnded || pointer.button !== 0) return;
-    this.fireSniperRound();
+    if (this.gameEnded) return;
+
+    if (pointer.button === 2) {
+      this.setScoped(true);
+      return;
+    }
+
+    if (pointer.button === 0) this.fireSniperRound();
+  }
+
+  private handlePointerUp(pointer: Phaser.Input.Pointer): void {
+    if (pointer.button === 2) this.setScoped(false);
+  }
+
+  private setScoped(scoped: boolean): void {
+    if (this.isScoped === scoped || this.gameEnded) return;
+
+    this.isScoped = scoped;
+    this.cameras.main.zoomTo(scoped ? 1.45 : 1, 120);
+    this.refreshHud();
   }
 
   private fireSniperRound(): void {
@@ -439,7 +463,7 @@ export class PlayScene extends Phaser.Scene {
       align: 'center',
     }).setOrigin(0.5).setScrollFactor(0).setDepth(110).setAlpha(0);
 
-    this.add.text(24, GAME_HEIGHT - 22, 'WASD / ARROWS MOVE   ·   MOUSE AIM   ·   LEFT CLICK FIRE   ·   R RELOAD', {
+    this.add.text(24, GAME_HEIGHT - 22, 'WASD / ARROWS MOVE   ·   MOUSE AIM   ·   RIGHT CLICK SCOPE   ·   LEFT CLICK FIRE   ·   R RELOAD', {
       fontFamily: 'Arial, sans-serif',
       fontSize: '10px',
       color: '#718077',
@@ -454,6 +478,7 @@ export class PlayScene extends Phaser.Scene {
     this.healthText.setText(`HEALTH  ${this.health}%`);
     this.ammoText.setText(`SNIPER AMMO  ${this.isReloading ? 'RELOADING' : `${this.ammo} / ${MAGAZINE_SIZE}`}`);
     this.waveText.setText(this.bossSpawned ? 'BOSS: SAPA' : `WAVE ${Math.max(this.wave, 1)} / 3`);
+    this.statusText.setText(`SNIPER RIFLE  ·  ${this.isScoped ? 'SCOPED' : 'HIP FIRE'}`);
   }
 
   private endRun(victory: boolean): void {
